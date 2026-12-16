@@ -226,6 +226,51 @@ void testRoute() {
     u32 b3 = 1;
     follow(r3, grid, search, feet, b3, p);
     CHECK(r2.count == r3.count && r2.points[0].x == r3.points[0].x && r2.points[0].z == r3.points[0].z);
+
+    // A path cut short at kRoutePoints: the next search is asked for one waypoint before the end, and the walker never stands still
+    // on the way (a grid-less follower can't search, so only the request and the direction are checked)
+    {
+        const mealkit::sim::NavGrid none;
+        mealkit::sim::NavSearch noSearch;
+        FollowParams fp;
+        fp.speed = 1.0f;
+        u32 noBudget = 0;
+        const auto line = [](Route& route, Vec3 target, u32 count) {
+            setTarget(route, target);
+            route.repath = false;
+            route.count = count;
+            for (u32 i = 0; i < count; ++i) route.points[i] = {static_cast<f32>(i + 1), 0.0f, 0.0f};
+        };
+        Route longRoute;
+        line(longRoute, {100.0f, 0.0f, 0.0f}, kRoutePoints);
+        Vec3 at{};
+        bool asked = false;
+        u32 askedAt = 0, stillTicks = 0;
+        for (u32 tick = 0; tick < 400 && !asked; ++tick) {
+            const Vec3 v = follow(longRoute, none, noSearch, at, noBudget, fp);
+            if (longRoute.repath) {
+                asked = true;
+                askedAt = longRoute.next;
+            } else if (mealkit::lengthSq(v) == 0.0f) {
+                ++stillTicks;
+            }
+            at = at + v * 0.25f;
+        }
+        CHECK(asked && askedAt == kRoutePoints - 1); // the last waypoint is still ahead
+        CHECK(stillTicks == 0);
+        // A target within stopDistance of the end asks for nothing
+        Route nearRoute;
+        line(nearRoute, {static_cast<f32>(kRoutePoints) + 0.5f, 0.0f, 0.0f}, kRoutePoints);
+        Vec3 there{static_cast<f32>(kRoutePoints) - 1.0f, 0.0f, 0.0f};
+        follow(nearRoute, none, noSearch, there, noBudget, fp);
+        CHECK(!nearRoute.repath);
+        // A complete path (shorter than kRoutePoints) never asks
+        Route complete;
+        line(complete, {100.0f, 0.0f, 0.0f}, 3);
+        Vec3 c{};
+        for (u32 tick = 0; tick < 100 && hasPath(complete); ++tick) c = c + follow(complete, none, noSearch, c, noBudget, fp) * 0.25f;
+        CHECK(!complete.repath);
+    }
 }
 
 

@@ -64,11 +64,15 @@ inline Vec3 follow(Route& r, const mealkit::sim::NavGrid& grid, mealkit::sim::Na
             goal = w;
             break;
         }
-        if (++r.next == r.count) { // end of a path cut short at kRoutePoints: search again from here
+        ++r.next;
+        // A path cut short at kRoutePoints: ask for the next search one waypoint early, while the last waypoint is still ahead, so
+        // the walker never stands at the end waiting. The search runs from where it is then and replaces the rest of this path.
+        // (Without budget it keeps walking to the last waypoint and the check below asks again there.)
+        if (r.count == kRoutePoints && r.next + 1 >= r.count) {
             const f32 tx = r.target.x - feet.x, tz = r.target.z - feet.z;
-            if (r.count == kRoutePoints && tx * tx + tz * tz > p.stopDistance * p.stopDistance) r.repath = true;
-            goal = feet; // stand still for now
+            if (tx * tx + tz * tz > p.stopDistance * p.stopDistance) r.repath = true;
         }
+        if (r.next == r.count) goal = feet; // the end: nothing to walk to until the search the lines above asked for has run
     }
     const Vec3 to{goal.x - feet.x, 0.0f, goal.z - feet.z};
     const f32 len2 = mealkit::lengthSq(to);
