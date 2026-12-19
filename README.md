@@ -1,6 +1,6 @@
 # Game AI (MealKit module)
 
-Utility scoring, an enum state machine, sight and hearing, and nav grid route following for [MealKit](https://github.com/MealKit-Engine/MealKit) games. Docs: [docs/index.md](docs/index.md).
+Utility scoring, an enum state machine, sight and hearing, and nav grid and navmesh route following for [MealKit](https://github.com/MealKit-Engine/MealKit) games. Docs: [docs/index.md](docs/index.md).
 
 ```
 tools\module.ps1 add -Project <your project> ai

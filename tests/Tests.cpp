@@ -174,6 +174,45 @@ void testSightAndHearing() {
     CHECK(b.target == 7); // sight is not overwritten by a noise
 }
 
+// The same walk on a navmesh: three quads in an L (the corner at (4, 4)); the route bends there and the walker arrives.
+void testRouteNavMesh() {
+    std::vector<mealkit::sim::NavVert> v;
+    for (mealkit::i32 rr = 0; rr < 3; ++rr) {
+        for (mealkit::i32 c = 0; c < 3; ++c) v.push_back({c * 4000, 0, rr * 4000});
+    }
+    mealkit::sim::NavMesh mesh;
+    CHECK(mesh.init(v, {4, 4, 4}, {0, 1, 4, 3, 1, 2, 5, 4, 4, 5, 8, 7}));
+    mealkit::sim::NavMeshSearch search;
+    Route r;
+    FollowParams p;
+    p.speed = 1.0f;
+    Vec3 pos{1.0f, 0.0f, 3.5f};
+    setTarget(r, {7.0f, 0.0f, 7.5f});
+    u32 b = 0;
+    follow(r, mesh, search, pos, b, p);
+    CHECK(r.repath && !hasPath(r)); // no budget: no search yet
+    b = 1;
+    follow(r, mesh, search, pos, b, p);
+    CHECK(b == 0 && !r.repath && hasPath(r) && r.count == 2);
+    CHECK(r.points[0].x == 4.0f && r.points[0].z == 4.0f);
+    u32 steps = 0;
+    for (; steps < 2000; ++steps) {
+        u32 budget = 1;
+        const Vec3 d = follow(r, mesh, search, pos, budget, p);
+        if (mealkit::lengthSq(d) == 0.0f) break;
+        pos = pos + d * 0.1f;
+    }
+    CHECK(steps < 2000);
+    const mealkit::f32 dx = pos.x - 7.0f, dz = pos.z - 7.5f;
+    CHECK(dx * dx + dz * dz < 4.0f);
+    const mealkit::sim::NavMesh none;
+    Route r2;
+    setTarget(r2, {5.0f, 0.0f, 0.0f});
+    u32 b2 = 1;
+    const Vec3 straight = follow(r2, none, search, {0.0f, 0.0f, 0.0f}, b2, p);
+    CHECK(straight.x > 0.99f && b2 == 1); // no mesh: straight for the target, no budget spent
+}
+
 void testRoute() {
     mealkit::physics::PhysicsWorld world;
     CHECK(world.init(64, 1));
@@ -334,6 +373,7 @@ int main() {
     testCone();
     testSightAndHearing();
     testRoute();
+    testRouteNavMesh();
     testPatrol();
     if (g_failed == 0) std::printf("ai_tests: all passed\n");
     return g_failed == 0 ? 0 : 1;

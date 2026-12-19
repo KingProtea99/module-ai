@@ -3,11 +3,13 @@
 #include "mealkit/core/Math.h"
 #include "mealkit/core/Reflect.h"
 #include "mealkit/sim/NavGrid.h"
+#include "mealkit/sim/NavMesh.h"
 
 #include <cmath>
 
-// Walking to a point along the engine's nav grid (mealkit/sim/NavGrid.h, docs/CODING_MODEL.md "Pathfinding"): a stored path of waypoints
-// that is searched when the target changes and re-searched when it ran out before the target. The grid and NavSearch are the game's
+// Walking to a point along the engine's nav grid (mealkit/sim/NavGrid.h) or navmesh (mealkit/sim/NavMesh.h, baked in integer millimeters)
+// (docs/CODING_MODEL.md "Pathfinding"): a stored path of waypoints
+// that is searched when the target changes and re-searched when it ran out before the target. The grid or mesh and the search scratch are the game's
 // (not state); the path is. Searches per tick are limited by a budget the game passes in and spends in controller order.
 namespace ai {
 
@@ -43,16 +45,18 @@ struct FollowParams {
     u32 maxExpand = 4096;    // nav cells one search may look at
 };
 
-// One tick of following: runs a pending search when the budget allows (budget--), then returns the direction to walk, a unit vector
+// One tick of following on a nav grid: runs a pending search when the budget allows (budget--), then returns the direction to walk, a unit vector
 // on the XZ plane scaled by `speed`, or zero when it has arrived (or is waiting for a search). Without a grid it heads straight
 // for the target.
-inline Vec3 follow(Route& r, const mealkit::sim::NavGrid& grid, mealkit::sim::NavSearch& search, Vec3 feet, u32& budget,
-                   const FollowParams& p) {
-    if (r.repath && budget > 0 && !grid.empty()) {
+namespace detail {
+// The walking part shared by the grid and the navmesh: `search(n)` fills r.points and sets n when a search is allowed (canSearch, budget).
+template <class SearchFn>
+inline Vec3 followWith(Route& r, bool canSearch, SearchFn&& search, Vec3 feet, u32& budget, const FollowParams& p) {
+    if (r.repath && budget > 0 && canSearch) {
         --budget;
         r.repath = false;
         u32 n = 0;
-        mealkit::sim::findPath(grid, search, feet, r.target, r.points.data(), kRoutePoints, n, p.maxExpand);
+        search(n);
         r.count = n;
         r.next = 0;
     }
@@ -79,6 +83,23 @@ inline Vec3 follow(Route& r, const mealkit::sim::NavGrid& grid, mealkit::sim::Na
     const f32 stop = hasPath(r) ? p.waypointStop * p.waypointStop : p.stopDistance * p.stopDistance;
     if (len2 > stop && len2 > 0.0f) return to / std::sqrt(len2) * p.speed;
     return {};
+}
+} // namespace detail
+
+inline Vec3 follow(Route& r, const mealkit::sim::NavGrid& grid, mealkit::sim::NavSearch& search, Vec3 feet, u32& budget,
+                   const FollowParams& p) {
+    return detail::followWith(
+        r, !grid.empty(),
+        [&](u32& n) { mealkit::sim::findPath(grid, search, feet, r.target, r.points.data(), kRoutePoints, n, p.maxExpand); }, feet, budget, p);
+}
+
+// The same on a navmesh: the waypoints are the corners of the shortest route (fewer and farther apart than the grid's), so give
+// FollowParams::reach a value that suits a mesh. Without a mesh it heads straight for the target.
+inline Vec3 follow(Route& r, const mealkit::sim::NavMesh& mesh, mealkit::sim::NavMeshSearch& search, Vec3 feet, u32& budget,
+                   const FollowParams& p) {
+    return detail::followWith(
+        r, !mesh.empty(),
+        [&](u32& n) { mealkit::sim::findNavPath(mesh, search, feet, r.target, r.points.data(), kRoutePoints, n, p.maxExpand); }, feet, budget, p);
 }
 
 } // namespace ai

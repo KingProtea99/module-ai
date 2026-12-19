@@ -1,6 +1,6 @@
 # Game AI
 
-Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, and walking along the engine's nav grid. No graph editor and no allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
+Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, and walking along the engine's nav grid or navmesh. No graph editor and no allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
 
 - Version 0.2.0, engine 0.9, no required modules
 - State: `ai::Brain`, `ai::Awareness`, `ai::Route` and `ai::Patrol` (one each per AI Controller), `ai::NoiseList` (one per match), tuning `ai::Tuning`
@@ -72,7 +72,7 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 - **No flapping.** A new option must beat the current one by `switchMargin` and the current state must have lasted `minStayTicks`. Decisions run every `thinkTicks`, not every tick.
 - **Sight** is range + a cone (`cosHalfFov`: 0.5 = 120° wide, 0 = 180°, -1 = all around) + one ray to the target; rays are cast only for candidates closer than the nearest seen so far. A target out of sight is remembered for `forgetTicks`.
 - **Hearing** ignores walls; a noise carries `radius * sensitivity` meters and is audible for `noiseTicks`. The ring keeps the last 16 noises.
-- **Route** needs the engine's nav grid (`mealkit::sim::NavGrid`, baked at match start). The grid is not state; the path is. Searches per tick are limited by the budget you pass in.
+- **Route** needs the engine's nav grid (`mealkit::sim::NavGrid`, baked at match start) or navmesh (`mealkit::sim::NavMesh`, baked in the editor and loaded with `deserialize`); `follow` has an overload for each. Neither is state; the path is. Searches per tick are limited by the budget you pass in.
 - Behavior trees as data are not included: utility + states is enough for most games, and a table-driven tree is the next step if a game needs it.
 
 ## Reference
@@ -83,6 +83,6 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 | `think`, `thinkReady`, `enter`, `stateTicks` | The state machine: when to switch, forcing a state |
 | `inCone`, `lineClear`, `see` | Sight: cone test, line-of-sight ray, nearest visible candidate (not itself) with memory |
 | `emit`, `hear`, `notice` | Hearing: make a noise, the nearest audible one, update the memory |
-| `setTarget`, `follow`, `hasPath` | Route to a point along the nav grid |
+| `setTarget`, `follow`, `hasPath` | Route to a point along the nav grid or a navmesh |
 | `patrolStart`, `patrolTarget` | The point to walk to along a scene path (loops or ping-pongs) |
 | `drawEye`, `drawAwareness`, `drawRoute` (`Debug.h`) | Debug drawing |
