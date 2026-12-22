@@ -1,7 +1,7 @@
 # MealKit source module (docs/MODULES.md in the engine). Read by the engine build and tools\module.ps1.
 @format module 1
 name ai
-version 0.3.0
+version 0.4.0
 engine 0.9
 title Game AI
 summary Utility scoring, enum state machine brain, sight and hearing perception, nav grid and navmesh route following, path patrol, debug drawing

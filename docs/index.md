@@ -1,11 +1,17 @@
 # Game AI
 
-Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, and walking along the engine's nav grid or navmesh. No graph editor and no allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
+Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, and walking along the engine's nav grid or navmesh. No allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
 
-- Version 0.2.0, engine 0.9, no required modules
+- Version 0.4.0, engine 0.9, no required modules
 - State: `ai::Brain`, `ai::Awareness`, `ai::Route` and `ai::Patrol` (one each per AI Controller), `ai::NoiseList` (one per match), tuning `ai::Tuning`
 - Simulation: `sim/Utility.h` (curves, scores, brain), `sim/Perception.h` (sight, hearing, memory), `sim/Route.h` (path following), `sim/Patrol.h` (walking a scene `path` object)
 - Debug drawing: `sim/Debug.h`
+
+## In the editor
+
+[Modules] > ai > **Demo**, once the project's game code is built. A guard walks its round; you are the mouse. Its three scores, what it sees and what it remembers are drawn as they change, with sliders for sight, decision rhythm and memory. The window ends with the code a game needs for it.
+
+![The ai demo](images/demo.png)
 
 ## Adding
 
@@ -86,3 +92,7 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 | `setTarget`, `follow`, `hasPath` | Route to a point along the nav grid or a navmesh |
 | `patrolStart`, `patrolTarget` | The point to walk to along a scene path (loops or ping-pongs) |
 | `drawEye`, `drawAwareness`, `drawRoute` (`Debug.h`) | Debug drawing |
+
+## Version history
+
+- 0.4.0: demo in the editor (`editor/`)
