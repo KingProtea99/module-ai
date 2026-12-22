@@ -72,7 +72,7 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 - **No flapping.** A new option must beat the current one by `switchMargin` and the current state must have lasted `minStayTicks`. Decisions run every `thinkTicks`, not every tick.
 - **Sight** is range + a cone (`cosHalfFov`: 0.5 = 120° wide, 0 = 180°, -1 = all around) + one ray to the target; rays are cast only for candidates closer than the nearest seen so far. A target out of sight is remembered for `forgetTicks`.
 - **Hearing** ignores walls; a noise carries `radius * sensitivity` meters and is audible for `noiseTicks`. The ring keeps the last 16 noises.
-- **Route** needs the engine's nav grid (`mealkit::sim::NavGrid`, baked at match start) or navmesh (`mealkit::sim::NavMesh`, baked in the editor and loaded with `deserialize`); `follow` has an overload for each. Neither is state; the path is. Searches per tick are limited by the budget you pass in.
+- **Route** needs the engine's nav grid (`mealkit::sim::NavGrid`, baked at match start) or navmesh (`mealkit::sim::NavMesh`, baked with `asset::bakeNavMesh` in dev builds, with no editor command yet, and loaded with `deserialize`); `follow` has an overload for each. Neither is state; the path is. Searches per tick are limited by the budget you pass in.
 - Behavior trees as data are not included: utility + states is enough for most games, and a table-driven tree is the next step if a game needs it.
 
 ## Reference
