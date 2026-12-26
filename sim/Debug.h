@@ -7,7 +7,7 @@
 #include "mealkit/debug/DebugDraw.h"
 
 // Debug drawing for AI (lines through mealkit/debug/DebugDraw.h, nothing in a build without debug drawing; never reads or changes state):
-// the sight cone, what an AI knows, and its path. Call it from the AI's own system when the game's debug tuning is on.
+// the sight cone, what an AI knows, its path, and what avoidance changed. Call it from the AI's own system when the game's debug tuning is on.
 namespace ai {
 
 // Cone edges (left and right of forward on the XZ plane) and the far arc's ends, drawn at eye height. `halfAngle` in radians.
@@ -38,6 +38,13 @@ inline void drawRoute(const Route& r, Vec3 feet, mealkit::u32 color = mealkit::d
         mealkit::debug::line(from, r.points[k], color);
         from = r.points[k];
     }
+}
+
+// What avoidance changed: the direction asked for (yellow) and the one walked (green), from the feet, at knee height.
+inline void drawAvoid(Vec3 feet, Vec3 wish, Vec3 result) {
+    const Vec3 from = feet + Vec3{0.0f, 0.5f, 0.0f};
+    mealkit::debug::line(from, from + wish, mealkit::debug::kYellow);
+    mealkit::debug::line(from, from + result, mealkit::debug::kGreen);
 }
 
 } // namespace ai

@@ -1,13 +1,19 @@
-// AI module tests: utility curves and scores, brain switching, sight cone and line of sight, hearing, memory, nav route following.
+// AI module tests: utility curves and scores, brain switching, sight cone and line of sight, hearing, memory, nav route following,
+// local avoidance.
+#include "ai/sim/Avoid.h"
 #include "ai/sim/Patrol.h"
 #include "ai/sim/Perception.h"
 #include "ai/sim/Route.h"
 #include "ai/sim/Utility.h"
 #include "ai/sim/Debug.h"
 
+#include "mealkit/core/DetMath.h"
 #include "mealkit/core/Hash.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <vector>
 
 static int g_failed = 0;
 #define CHECK(x)                                                                                                       \
@@ -364,6 +370,270 @@ void testPatrol() {
     CHECK(a.distance == b.distance && a.backward == b.backward);
 }
 
+// A few walkers that each head straight for a goal; moved together after all of them decided, like a game's tick.
+struct Walkers {
+    std::vector<Neighbor> all;
+    std::vector<Vec3> goals;
+    AvoidParams params;
+    f32 closest = 1000.0f; // smallest gap between two bodies so far (negative = overlapping)
+
+    void add(Vec3 from, Vec3 to, f32 radius = 0.45f) {
+        Neighbor n;
+        n.id = static_cast<u32>(all.size()) + 1;
+        n.position = from;
+        n.radius = radius;
+        all.push_back(n);
+        goals.push_back(to);
+    }
+    Vec3 wish(u32 i) const {
+        const Vec3 d = goals[i] - all[i].position;
+        const f32 len = std::sqrt(mealkit::lengthSq(d));
+        return len > 0.2f ? d / len : Vec3{};
+    }
+    // Ticks (30 per second) at 2 m/s until everyone arrived; `limit` when they never do. avoiding = false walks straight on.
+    u32 run(u32 limit, bool avoiding = true) {
+        params.speed = 2.0f;
+        for (u32 tick = 0; tick < limit; ++tick) {
+            bool moving = false;
+            std::vector<Vec3> steps;
+            for (u32 i = 0; i < all.size(); ++i) {
+                const Vec3 w = wish(i);
+                moving = moving || mealkit::lengthSq(w) > 0.0f;
+                steps.push_back(avoiding ? avoid(w, all[i].id, all[i].position, all[i].velocity, all.data(), static_cast<u32>(all.size()), params) : w);
+            }
+            if (!moving) return tick;
+            for (u32 i = 0; i < all.size(); ++i) {
+                all[i].velocity = steps[i] * params.speed;
+                all[i].position += all[i].velocity / 30.0f;
+            }
+            for (u32 i = 0; i < all.size(); ++i) {
+                for (u32 k = i + 1; k < all.size(); ++k) {
+                    const f32 gap = mealkit::length(all[i].position - all[k].position) - all[i].radius - all[k].radius;
+                    if (gap < closest) closest = gap;
+                }
+            }
+        }
+        return limit;
+    }
+    mealkit::u64 hash() const {
+        mealkit::Hasher h;
+        for (const Neighbor& n : all) {
+            h.add(n.position.x);
+            h.add(n.position.z);
+        }
+        return h.value;
+    }
+};
+
+bool same(Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+
+void testAvoidRules() {
+    AvoidParams p;
+    const Vec3 ahead{0.0f, 0.0f, 1.0f};
+    const Vec3 at{};
+    Neighbor n[2];
+    n[0].id = 1; // the AI itself
+    n[1].id = 2;
+
+    // Nothing near, only itself, or its own target: the wish comes back untouched
+    CHECK(same(avoid(ahead, 1, at, ahead, nullptr, 0, p), ahead));
+    n[1].position = {0.0f, 0.0f, 30.0f};
+    CHECK(same(avoid(ahead, 1, at, ahead, n, 2, p), ahead));
+    n[1].position = {0.0f, 0.0f, 1.5f};
+    CHECK(same(avoid(ahead, 1, at, ahead, n, 2, p, 2), ahead));
+    // On another floor, behind, or walking ahead at the same speed: nothing to avoid
+    n[1].position = {0.0f, 3.0f, 1.5f};
+    CHECK(same(avoid(ahead, 1, at, ahead, n, 2, p), ahead));
+    n[1].position = {0.0f, 0.0f, -1.5f};
+    CHECK(same(avoid(ahead, 1, at, ahead, n, 2, p), ahead));
+    n[1].position = {0.0f, 0.0f, 1.5f};
+    n[1].velocity = ahead;
+    CHECK(same(avoid(ahead, 1, at, ahead, n, 2, p), ahead));
+
+    // Someone stands in the way: steps to the right (left-handed: forward z, right x), never faster than asked
+    n[1].velocity = {};
+    const Vec3 around = avoid(ahead, 1, at, ahead, n, 2, p);
+    CHECK(around.x > 0.1f && mealkit::lengthSq(around) <= 1.0001f && around.y == 0.0f);
+    // A bit to the right of the way: passes on the left
+    n[1].position = {0.4f, 0.0f, 1.5f};
+    CHECK(avoid(ahead, 1, at, ahead, n, 2, p).x < -0.1f);
+
+    // Standing: stays unless someone is too close, then makes room
+    n[1].position = {1.5f, 0.0f, 0.0f};
+    CHECK(same(avoid({}, 1, at, {}, n, 2, p), {}));
+    n[1].position = {0.6f, 0.0f, 0.0f};
+    const Vec3 room = avoid({}, 1, at, {}, n, 2, p);
+    CHECK(room.x < 0.0f && room.x >= -1.0f && room.z == 0.0f);
+    // Exactly on top of each other: the two go opposite ways
+    n[1].position = {};
+    const Vec3 a = avoid({}, 1, at, {}, n, 2, p), b = avoid({}, 2, at, {}, n, 2, p);
+    CHECK(a.x == 1.0f && b.x == -1.0f);
+
+    // lookAhead 0: only the push is left
+    p.lookAhead = 0.0f;
+    n[1].position = {0.0f, 0.0f, 1.5f};
+    CHECK(same(avoid(ahead, 1, at, ahead, n, 2, p), ahead));
+}
+
+void testAvoidWalks() {
+    // Head-on: without avoidance they walk through each other, with it they pass and both arrive
+    Walkers straight, pair;
+    for (Walkers* w : {&straight, &pair}) {
+        w->add({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 5.0f});
+        w->add({0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, -5.0f});
+    }
+    CHECK(straight.run(600, false) < 600 && straight.closest < -0.7f);
+    const u32 pairTicks = pair.run(600);
+    CHECK(pairTicks < 220 && pair.closest > -0.02f); // 10 m at 2 m/s is 150 ticks
+
+    // Crossing at a right angle
+    Walkers cross;
+    cross.add({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 5.0f});
+    cross.add({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f});
+    const u32 crossTicks = cross.run(600);
+    CHECK(crossTicks < 220 && cross.closest > -0.02f);
+
+    // Someone who stands in the way and has nowhere to go
+    Walkers block;
+    block.add({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 5.0f});
+    block.add({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f});
+    const u32 blockTicks = block.run(600);
+    CHECK(blockTicks < 220 && block.closest > -0.02f);
+
+    // Ten on a circle, each to the opposite side: everyone arrives; the same run gives the same bits, and the order of asking can't matter
+    // because all of them read the same list
+    const auto circle = [](Walkers& w) {
+        for (u32 i = 0; i < 10; ++i) {
+            const f32 angle = static_cast<f32>(i) * mealkit::kDetPi / 5.0f;
+            const Vec3 from{mealkit::detCos(angle) * 6.0f, 0.0f, mealkit::detSin(angle) * 6.0f};
+            w.add(from, -from);
+        }
+    };
+    Walkers ring, again;
+    circle(ring);
+    circle(again);
+    const u32 ringTicks = ring.run(1500);
+    CHECK(ringTicks < 600 && ring.closest > -0.15f);
+    CHECK(again.run(1500) == ringTicks && again.hash() == ring.hash());
+
+    // Six dropped on one spot spread out until nobody overlaps
+    Walkers pile;
+    for (u32 i = 0; i < 6; ++i) pile.add({}, {});
+    pile.params.speed = 2.0f;
+    for (u32 tick = 0; tick < 300; ++tick) {
+        std::vector<Vec3> steps;
+        for (const Neighbor& n : pile.all) steps.push_back(avoid({}, n.id, n.position, n.velocity, pile.all.data(), 6, pile.params));
+        for (u32 i = 0; i < 6; ++i) pile.all[i].position += steps[i] * (pile.params.speed / 30.0f);
+    }
+    f32 pileGap = 1000.0f;
+    for (u32 i = 0; i < 6; ++i) {
+        for (u32 k = i + 1; k < 6; ++k) pileGap = std::min(pileGap, mealkit::length(pile.all[i].position - pile.all[k].position) - 0.9f);
+    }
+    CHECK(pileGap > -0.02f);
+}
+
+// Stepping aside stays on the walkable ground: a grid strip 2 cells wide, and the same strip as a navmesh
+void testAvoidGround() {
+    mealkit::sim::NavGrid grid;
+    grid.origin = {-0.5f, 0.0f, 0.0f};
+    grid.cellSize = 0.5f;
+    grid.width = 2;
+    grid.depth = 20;
+    grid.layers = 1;
+    grid.height.assign(grid.nodeCount(), 0.0f);
+    grid.flags.assign(grid.nodeCount(), mealkit::sim::NavGrid::kWalkable);
+    mealkit::sim::NavMesh mesh;
+    CHECK(mesh.init({{-500, 0, 0}, {500, 0, 0}, {500, 0, 10000}, {-500, 0, 10000}}, {4}, {0, 1, 2, 3}));
+
+    AvoidParams p;
+    const Vec3 ahead{0.0f, 0.0f, 1.0f};
+    const Vec3 at{0.3f, 0.0f, 3.0f}; // close to the right edge
+    Neighbor n;
+    n.id = 2;
+    n.position = {0.3f, 0.0f, 4.4f};
+    CHECK(avoid(ahead, 1, at, ahead, &n, 1, p).x > 0.1f); // knows no ground: right, over the edge
+    const Vec3 onGrid = avoid(ahead, 1, at, ahead, &n, 1, p, grid), onMesh = avoid(ahead, 1, at, ahead, &n, 1, p, mesh);
+    CHECK(onGrid.x < -0.1f && onMesh.x < -0.1f);
+    // No push over the edge either, but one along the strip stays
+    n.position = {0.0f, 0.0f, 3.0f};
+    CHECK(avoid({}, 1, at, {}, &n, 1, p).x > 0.0f);
+    CHECK(same(avoid({}, 1, at, {}, &n, 1, p, grid), {}) && same(avoid({}, 1, at, {}, &n, 1, p, mesh), {}));
+    n.position = {0.3f, 0.0f, 3.5f};
+    CHECK(avoid({}, 1, at, {}, &n, 1, p, grid).z < 0.0f && avoid({}, 1, at, {}, &n, 1, p, mesh).z < 0.0f);
+    // Off the ground already: free to go anywhere. Without a grid or mesh: as without ground.
+    const Vec3 outside{0.8f, 0.0f, 3.0f};
+    n.position = {0.5f, 0.0f, 3.0f};
+    CHECK(avoid({}, 1, outside, {}, &n, 1, p, grid).x > 0.0f && avoid({}, 1, outside, {}, &n, 1, p, mesh).x > 0.0f);
+    CHECK(avoid({}, 1, at, {}, &n, 1, p, mealkit::sim::NavGrid{}).x < 0.0f && avoid({}, 1, at, {}, &n, 1, p, mealkit::sim::NavMesh{}).x < 0.0f);
+}
+
+// follow + avoid: five start side by side behind a wall and chase one target around it. All get to it, no two bodies overlap, and nobody
+// leaves the grid (the wall is part of it).
+void testAvoidRoute() {
+    mealkit::physics::PhysicsWorld world;
+    CHECK(world.init(64, 1));
+    mealkit::physics::BodyDesc d;
+    d.motion = mealkit::physics::Motion::Static;
+    d.position = {0.0f, -0.5f, 0.0f};
+    world.createBox({12.0f, 0.5f, 12.0f}, d);
+    d.position = {0.0f, 1.0f, 0.0f};
+    world.createBox({0.25f, 1.0f, 6.0f}, d);
+    world.optimize();
+    const mealkit::sim::NavGrid grid = mealkit::sim::bakeNavGrid(world, {-12.0f, -1.0f, -12.0f}, {12.0f, 3.0f, 12.0f}, {});
+    mealkit::sim::NavSearch search;
+
+    constexpr u32 kChasers = 5, kTargetId = 99;
+    const auto chase = [&](std::vector<Neighbor>& all, f32& closest, bool& onGrid) {
+        Route routes[kChasers];
+        all.clear();
+        for (u32 i = 0; i < kChasers; ++i) {
+            Neighbor n;
+            n.id = i + 1;
+            n.position = {-5.0f, 0.0f, static_cast<f32>(i) * 1.2f - 2.4f};
+            all.push_back(n);
+            setTarget(routes[i], {5.0f, 0.0f, 0.0f});
+        }
+        Neighbor player;
+        player.id = kTargetId;
+        player.position = {5.0f, 0.0f, 0.0f};
+        all.push_back(player);
+        FollowParams fp;
+        fp.stopDistance = 1.2f;
+        AvoidParams ap;
+        ap.speed = 3.0f;
+        closest = 1000.0f;
+        onGrid = true;
+        for (u32 tick = 0; tick < 450; ++tick) {
+            u32 budget = kChasers;
+            Vec3 steps[kChasers];
+            for (u32 i = 0; i < kChasers; ++i) {
+                const Vec3 wish = follow(routes[i], grid, search, all[i].position, budget, fp);
+                steps[i] = avoid(wish, all[i].id, all[i].position, all[i].velocity, all.data(), kChasers + 1, ap, grid, kTargetId);
+            }
+            for (u32 i = 0; i < kChasers; ++i) {
+                all[i].velocity = steps[i] * ap.speed;
+                all[i].position += all[i].velocity / 30.0f;
+                onGrid = onGrid && grid.nearest(all[i].position, 1) != mealkit::sim::NavGrid::kNone;
+            }
+            for (u32 i = 0; i < kChasers; ++i) {
+                for (u32 k = i + 1; k < kChasers; ++k) closest = std::min(closest, mealkit::length(all[i].position - all[k].position) - 0.9f);
+            }
+        }
+    };
+    std::vector<Neighbor> all, again;
+    f32 closest = 0.0f;
+    bool onGrid = false;
+    chase(all, closest, onGrid);
+    CHECK(closest > -0.02f && onGrid);
+    f32 farthest = 0.0f;
+    for (u32 i = 0; i < kChasers; ++i) farthest = std::max(farthest, mealkit::length(all[i].position - all[kChasers].position));
+    CHECK(farthest < 3.0f);
+    chase(again, closest, onGrid);
+    bool equal = true;
+    for (u32 i = 0; i < kChasers; ++i) equal = equal && same(all[i].position, again[i].position) && same(all[i].velocity, again[i].velocity);
+    CHECK(equal);
+}
+
 } // namespace
 
 int main() {
@@ -375,6 +645,11 @@ int main() {
     testRoute();
     testRouteNavMesh();
     testPatrol();
+    testAvoidRules();
+    testAvoidWalks();
+    testAvoidGround();
+    testAvoidRoute();
+    drawAvoid({}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f});
     if (g_failed == 0) std::printf("ai_tests: all passed\n");
     return g_failed == 0 ? 0 : 1;
 }

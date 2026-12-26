@@ -1,10 +1,10 @@
 # Game AI
 
-Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, and walking along the engine's nav grid or navmesh. No allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
+Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, walking along the engine's nav grid or navmesh, and walking around each other. No allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
 
-- Version 0.4.0, engine 0.9, no required modules
+- Version 0.5.0, engine 0.9, no required modules
 - State: `ai::Brain`, `ai::Awareness`, `ai::Route` and `ai::Patrol` (one each per AI Controller), `ai::NoiseList` (one per match), tuning `ai::Tuning`
-- Simulation: `sim/Utility.h` (curves, scores, brain), `sim/Perception.h` (sight, hearing, memory), `sim/Route.h` (path following), `sim/Patrol.h` (walking a scene `path` object)
+- Simulation: `sim/Utility.h` (curves, scores, brain), `sim/Perception.h` (sight, hearing, memory), `sim/Route.h` (path following), `sim/Avoid.h` (walking around other characters), `sim/Patrol.h` (walking a scene `path` object)
 - Debug drawing: `sim/Debug.h`
 
 ## In the editor
@@ -70,6 +70,25 @@ ai::setTarget(c.route, goal);
 
 A closed path loops, an open one is walked there and back; the first call starts at the point of the path closest to the AI. `Patrol.h` doesn't include the scene module: `patrolTarget` is a template over any path type with `valid()`, `length`, `closed` and `pathPoint` / `pathClosest` functions, so the module's tests use a fake one.
 
+### Avoiding each other
+
+A path knows walls, not characters: several AIs that chase one target walk into each other and stop in doorways. `ai::avoid` takes the direction `follow` returned and gives back one that goes around the others. List everyone on foot once per tick, before any AI moves, and pass the same list to each of them:
+
+```cpp
+// once per tick, before the Controllers run; Pawns in Pool id order
+ai::Neighbor walkers[kMaxPawns];
+u32 count = 0;
+for (each Pawn) walkers[count++] = {pawnId, feet, velocity, radius};   // players too; ids are nonzero
+
+// in the AI's act step, after follow
+ai::AvoidParams avoid;                  // radius, space, lookAhead, height: from your tuning
+avoid.speed = pawnSpeed;                // m/s the pawn walks when wish has length 1 (1 when wish is in m/s)
+const Vec3 wish = ai::follow(c.route, world.nav, world.navSearch, feet, pathBudget, params);
+intent.wish = ai::avoid(wish, pawnId, feet, velocity, walkers, count, avoid, world.nav, c.aware.target);
+```
+
+The last argument is an id not to avoid: the target it chases to touch or hit (leave it out otherwise). `world.nav` (a grid or a navmesh) keeps it from stepping aside into a wall or off a ledge; without it, only the characters count. Call it for AIs that stand too (`wish` zero): they make room when someone is inside their space.
+
 Noises: any system that makes one calls `ai::emit(state.noises, position, radius, sourceId, tick)` (a push, a landing, a shot).
 
 ## Rules
@@ -79,6 +98,7 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 - **Sight** is range + a cone (`cosHalfFov`: 0.5 = 120° wide, 0 = 180°, -1 = all around) + one ray to the target; rays are cast only for candidates closer than the nearest seen so far. A target out of sight is remembered for `forgetTicks`.
 - **Hearing** ignores walls; a noise carries `radius * sensitivity` meters and is audible for `noiseTicks`. The ring keeps the last 16 noises.
 - **Route** needs the engine's nav grid (`mealkit::sim::NavGrid`, baked at match start) or navmesh (`mealkit::sim::NavMesh`, baked with `asset::bakeNavMesh` in dev builds, with no editor command yet, and loaded with `deserialize`); `follow` has an overload for each. Neither is state; the path is. Searches per tick are limited by the budget you pass in.
+- **Avoidance** is not state: it reads this tick's positions and velocities only, so there is no field to add. The result is never longer than the wish (a push out of an overlap is at most 1), and it is the wish itself when nobody is near. Each AI looks at the 8 nearest; two that meet head-on both step to their right. It is not a solver for packed crowds: where a gap is narrower than the two radii plus `space`, or 16 meet in one point, they can stand waiting for each other. Give such an AI another target after a while.
 - Behavior trees as data are not included: utility + states is enough for most games, and a table-driven tree is the next step if a game needs it.
 
 ## Reference
@@ -90,9 +110,11 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 | `inCone`, `lineClear`, `see` | Sight: cone test, line-of-sight ray, nearest visible candidate (not itself) with memory |
 | `emit`, `hear`, `notice` | Hearing: make a noise, the nearest audible one, update the memory |
 | `setTarget`, `follow`, `hasPath` | Route to a point along the nav grid or a navmesh |
+| `avoid` | The direction to walk instead of the wish, around the other characters (on its own, on a nav grid, on a navmesh) |
 | `patrolStart`, `patrolTarget` | The point to walk to along a scene path (loops or ping-pongs) |
-| `drawEye`, `drawAwareness`, `drawRoute` (`Debug.h`) | Debug drawing |
+| `drawEye`, `drawAwareness`, `drawRoute`, `drawAvoid` (`Debug.h`) | Debug drawing |
 
 ## Version history
 
+- 0.5.0: local avoidance (`sim/Avoid.h`), `drawAvoid`
 - 0.4.0: demo in the editor (`editor/`)
