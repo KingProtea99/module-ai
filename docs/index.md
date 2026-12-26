@@ -1,6 +1,6 @@
 # Game AI
 
-Decision making for AI characters: utility scoring, an `enum` state machine, sight and hearing, walking along the engine's nav grid or navmesh, and walking around each other. No allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
+A brain for AI characters: they see and hear, remember where a target was, pick what to do by score, and walk there around walls and each other.
 
 - Version 0.5.0, engine 0.9, no required modules
 - State: `ai::Brain`, `ai::Awareness`, `ai::Route` and `ai::Patrol` (one each per AI Controller), `ai::NoiseList` (one per match), tuning `ai::Tuning`
@@ -93,6 +93,7 @@ Noises: any system that makes one calls `ai::emit(state.noises, position, radius
 
 ## Rules
 
+- **State.** No allocation; every number is a plain value in state, so hashes, snapshots and replays include it. Scores are fixed-point integers (1000 = 1.0), like `stats` and `health`.
 - **Fixed order.** Offer options in id order and run Controllers in Pool order: on a tie the first one offered wins, so a state never depends on anything but state.
 - **No flapping.** A new option must beat the current one by `switchMargin` and the current state must have lasted `minStayTicks`. Decisions run every `thinkTicks`, not every tick.
 - **Sight** is range + a cone (`cosHalfFov`: 0.5 = 120° wide, 0 = 180°, -1 = all around) + one ray to the target; rays are cast only for candidates closer than the nearest seen so far. A target out of sight is remembered for `forgetTicks`.

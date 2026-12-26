@@ -7,6 +7,9 @@ title Game AI
 summary Decisions, sight, hearing and pathfinding for AI characters
 category characters
 features Decides by score (utility AI) | Sight and hearing with memory | Follows nav grids and navmeshes | Walks around other characters | Patrols along scene paths
+summary.ko 점수로 판단하고 보고 듣고 길을 찾는 AI 캐릭터
+features.ko 점수로 행동 결정 (유틸리티 AI) | 시야와 청각, 마지막 위치 기억 | 내비 그리드와 내비메시 길 찾기 | 다른 캐릭터를 피해 이동 | 씬 경로를 따라 순찰
+with hfsm
 tags gameplay ai
 icon ai
 requires
