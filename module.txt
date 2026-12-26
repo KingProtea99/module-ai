@@ -4,7 +4,9 @@ name ai
 version 0.5.0
 engine 0.9
 title Game AI
-summary Utility scoring, enum state machine brain, sight and hearing perception, nav grid and navmesh route following, local avoidance, path patrol, debug drawing
+summary Decisions, sight, hearing and pathfinding for AI characters
+category characters
+features Decides by score (utility AI) | Sight and hearing with memory | Follows nav grids and navmeshes | Walks around other characters | Patrols along scene paths
 tags gameplay ai
 icon ai
 requires
