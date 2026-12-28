@@ -13,6 +13,21 @@ A brain for AI characters: they see and hear, remember where a target was, pick 
 
 ![The ai demo](images/demo.png)
 
+## Designer surface
+
+Registers no system: how an AI character decides belongs to the game's own code, which offers the options and acts on the chosen state. What a designer gets are its numbers and paths, once the game uses the module ("Adding" below).
+
+| | |
+|---|---|
+| Attaches to | nothing by itself (`game.compose` can't `use` it); the game's AI Controllers |
+| Numbers | `ai::Tuning` in `assets/game.tuning`, as `ai.<name>`: `thinkTicks`, `minStayTicks`, `switchMargin`, `forgetTicks`, `noiseTicks`. Sight range and angle are the game's own tuning |
+| Rows | none |
+| Scene objects | `path` (the engine's kind, placed in MkRender): the round an AI patrols |
+| Events | none |
+| Actions | none |
+| UI bindings | none |
+| Rule conditions and effects | none |
+
 ## Adding
 
 ```
